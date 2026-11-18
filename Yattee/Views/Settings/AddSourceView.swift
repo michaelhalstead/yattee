@@ -119,7 +119,6 @@ struct AddSourceView: View {
                 }
             }
 
-            #if !os(tvOS)
             if let appEnvironment, !appEnvironment.instancesManager.instances.contains(where: { $0.type == .onDevice }) {
                 Section {
                     Button {
@@ -134,7 +133,6 @@ struct AddSourceView: View {
                     Text(String(localized: "sources.footer.onDevice"))
                 }
             }
-            #endif
 
             Section {
                 #if !os(tvOS)

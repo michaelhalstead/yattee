@@ -120,28 +120,16 @@ actor OnDeviceAPI: InstanceAPI {
     // MARK: - Runtime
 
     private func searchJSON(query: String, page: Int) async throws -> Data {
-        #if canImport(WebKit)
         try await OnDeviceJSRuntime.shared.search(query: query, page: page)
-        #else
-        throw APIError.notSupported
-        #endif
     }
 
     private func videoJSON(id: String) async throws -> Data {
-        #if canImport(WebKit)
         try await OnDeviceJSRuntime.shared.video(id: id)
-        #else
-        throw APIError.notSupported
-        #endif
     }
 
     /// Calls `YT.<function>` with the given arguments as named JS parameters.
     private func runtime(_ function: String, _ arguments: [String: any Sendable]) async throws -> Data {
-        #if canImport(WebKit)
         try await OnDeviceJSRuntime.shared.invoke(function, arguments)
-        #else
-        throw APIError.notSupported
-        #endif
     }
 }
 
