@@ -241,6 +241,8 @@ final class PlayerService {
             MainActor.assumeIsolated {
                 self?.state.publishesTimeUpdates = true
             }
+            // The OS may have killed the loopback proxy MPV streams through while suspended.
+            Task { await LocalHLSServer.reviveLoopback() }
         }
         #endif
     }

@@ -35,7 +35,9 @@ final class LocalHLSServer: Sendable {
     /// `http://<wifi-ip>:<port>/<random-token>/`; resources are served only under this path.
     let baseURL: URL
 
-    private let listener: NWListener
+    private let listener: Mutex<NWListener>
+    private let port: NWEndpoint.Port
+    private let isLoopback: Bool
     private let resources: Mutex<[String: Resource]>
     private let connections = Mutex<[ObjectIdentifier: NWConnection]>([:])
     private let queue = DispatchQueue(label: "LocalHLSServer")
@@ -46,8 +48,10 @@ final class LocalHLSServer: Sendable {
         return URLSession(configuration: config)
     }()
 
-    private init(listener: NWListener, baseURL: URL, resources: [String: Resource]) {
-        self.listener = listener
+    private init(listener: NWListener, port: NWEndpoint.Port, isLoopback: Bool, baseURL: URL, resources: [String: Resource]) {
+        self.listener = Mutex(listener)
+        self.port = port
+        self.isLoopback = isLoopback
         self.baseURL = baseURL
         self.resources = Mutex(resources)
     }
@@ -56,16 +60,33 @@ final class LocalHLSServer: Sendable {
     /// With `loopback`, binds 127.0.0.1 only (no Wi-Fi needed, no local-network prompt).
     static func start(resources: [String: Resource], loopback: Bool = false) async throws -> LocalHLSServer {
         guard let host = loopback ? "127.0.0.1" : wifiIPv4Address() else { throw ServerError.noLocalAddress }
+        let listener = try await listen(loopback: loopback, port: .any)
+        let port = listener.port ?? .any
+        let token = UUID().uuidString.lowercased()
+        let server = LocalHLSServer(
+            listener: listener,
+            port: port,
+            isLoopback: loopback,
+            baseURL: URL(string: "http://\(host):\(port.rawValue)/\(token)/")!,
+            resources: Dictionary(uniqueKeysWithValues: resources.map { ("/\(token)/\($0.key)", $0.value) })
+        )
+        listener.newConnectionHandler = { [server] connection in server.accept(connection) }
+        LoggingService.shared.debug("Local media server listening at \(server.baseURL.absoluteString)", category: .player)
+        return server
+    }
+
+    /// A started listener; the caller replaces its placeholder `newConnectionHandler`.
+    private static func listen(loopback: Bool, port: NWEndpoint.Port) async throws -> NWListener {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
-        if loopback { parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any) }
-        let listener = try NWListener(using: parameters, on: .any)
-        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+        if loopback { parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port) }
+        let listener = try NWListener(using: parameters, on: port)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             listener.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
                     listener.stateUpdateHandler = nil
-                    continuation.resume(returning: listener.port?.rawValue ?? 0)
+                    continuation.resume()
                 case .failed(let error):
                     listener.stateUpdateHandler = nil
                     continuation.resume(throwing: ServerError.listenerFailed(error.localizedDescription))
@@ -76,15 +97,37 @@ final class LocalHLSServer: Sendable {
             listener.newConnectionHandler = { _ in }
             listener.start(queue: .global())
         }
-        let token = UUID().uuidString.lowercased()
-        let server = LocalHLSServer(
-            listener: listener,
-            baseURL: URL(string: "http://\(host):\(port)/\(token)/")!,
-            resources: Dictionary(uniqueKeysWithValues: resources.map { ("/\(token)/\($0.key)", $0.value) })
-        )
-        listener.newConnectionHandler = { [server] connection in server.accept(connection) }
-        LoggingService.shared.debug("Local media server listening at \(server.baseURL.absoluteString)", category: .player)
-        return server
+        return listener
+    }
+
+    /// Whether the listener still answers. While the app is suspended the OS can kill the socket and
+    /// `NWListener.state` may still read `.ready`, so ask it over HTTP.
+    private func isAlive() async -> Bool {
+        guard listener.withLock({ $0.state }) == .ready else { return false }
+        var request = URLRequest(url: baseURL, timeoutInterval: 2)
+        request.httpMethod = "HEAD"
+        return (try? await Self.upstream.data(for: request)) != nil
+    }
+
+    /// Rebinds the same port if the listener died, so URLs MPV already holds keep working.
+    /// Returns false if the port could not be reclaimed.
+    func reviveIfDead() async -> Bool {
+        guard !(await isAlive()) else { return true }
+        LoggingService.shared.info("Local media server on port \(port) stopped answering; rebinding", category: .player)
+        stop()
+        do {
+            let new = try await Self.listen(loopback: isLoopback, port: port)
+            new.newConnectionHandler = { [weak self] connection in
+                guard let self else { return connection.cancel() }
+                self.accept(connection)
+            }
+            listener.withLock { $0 = new }
+            LoggingService.shared.info("Local media server rebound on port \(port)", category: .player)
+            return true
+        } catch {
+            LoggingService.shared.warning("Local media server could not rebind port \(port): \(error.localizedDescription)", category: .player)
+            return false
+        }
     }
 
     func url(for name: String) -> URL { baseURL.appendingPathComponent(name) }
@@ -101,16 +144,20 @@ final class LocalHLSServer: Sendable {
         }
         do {
             let server = try await task.value
-            guard server.listener.state != .ready else { return server }
-            // iOS can tear the listener down while the app is suspended; start a fresh one.
-            LoggingService.shared.info("Loopback media server was \(server.listener.state); restarting", category: .player)
-            server.stop()
+            if await server.reviveIfDead() { return server }
+            // The old port is gone; a fresh server gets a new one (MPV recovers via stream refresh).
             sharedLoopback.withLock { if $0 == task { $0 = nil } }
             return try await loopback()
         } catch {
             sharedLoopback.withLock { if $0 == task { $0 = nil } }
             throw error
         }
+    }
+
+    /// Call on returning to the foreground, before MPV resumes reading from its existing URLs.
+    static func reviveLoopback() async {
+        guard let task = sharedLoopback.withLock({ $0 }), let server = try? await task.value else { return }
+        if await !server.reviveIfDead() { sharedLoopback.withLock { if $0 == task { $0 = nil } } }
     }
 
     /// Serves `resource` under a new random path and returns its URL.
@@ -122,7 +169,7 @@ final class LocalHLSServer: Sendable {
     }
 
     func stop() {
-        listener.cancel()
+        listener.withLock { $0.cancel() }
         let open = connections.withLock { conns in
             defer { conns.removeAll() }
             return Array(conns.values)
