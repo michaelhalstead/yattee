@@ -147,34 +147,14 @@ extension OnDeviceJSRuntime: WKNavigationDelegate {
 // MARK: - fetch bridge
 
 extension OnDeviceJSRuntime: WKScriptMessageHandlerWithReply {
-    /// Performs one `fetch` for YouTube.js. Body in and out is base64 so binary payloads survive the bridge.
+    /// Performs one `fetch` for YouTube.js (see OnDeviceFetch).
     func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {
-        guard let body = message.body as? [String: Any],
-              let urlString = body["url"] as? String,
-              let url = URL(string: urlString) else {
-            return (nil, "Invalid fetch request")
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = body["method"] as? String ?? "GET"
-        for (field, value) in body["headers"] as? [String: String] ?? [:] {
-            request.setValue(value, forHTTPHeaderField: field)
-        }
-        if let encoded = body["body"] as? String {
-            request.httpBody = Data(base64Encoded: encoded)
-        }
+        guard let body = message.body as? [String: Any] else { return (nil, "Invalid fetch request") }
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let http = response as? HTTPURLResponse
-            var headers: [String: String] = [:]
-            for case let (field as String, value as String) in http?.allHeaderFields ?? [:] {
-                // URLSession already decoded the body, so these no longer describe it.
-                if ["content-encoding", "content-length"].contains(field.lowercased()) { continue }
-                headers[field] = value
-            }
-            return (["status": http?.statusCode ?? 200, "headers": headers, "body": data.base64EncodedString()], nil)
+            return (try await OnDeviceFetch.perform(body), nil)
         } catch {
             return (nil, error.localizedDescription)
         }

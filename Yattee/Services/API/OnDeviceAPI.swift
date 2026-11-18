@@ -40,6 +40,10 @@ actor OnDeviceAPI: InstanceAPI {
         }
         for stream in details.streams {
             guard let url = URL(string: stream.url) else { continue }
+            #if os(tvOS)
+            // No BotGuard in JavaScriptCore, so adaptive URLs stop after ~1 min; play the muxed 360p stream.
+            guard stream.kind == "muxed" else { continue }
+            #endif
             let isAudio = stream.kind == "audio"
             let codecs = stream.mimeType?.components(separatedBy: "codecs=\"").last?.dropLast().components(separatedBy: ", ")
             let container = stream.mimeType?.components(separatedBy: ";").first?.components(separatedBy: "/").last ?? "mp4"
@@ -120,28 +124,16 @@ actor OnDeviceAPI: InstanceAPI {
     // MARK: - Runtime
 
     private func searchJSON(query: String, page: Int) async throws -> Data {
-        #if canImport(WebKit)
         try await OnDeviceJSRuntime.shared.search(query: query, page: page)
-        #else
-        throw APIError.notSupported
-        #endif
     }
 
     private func videoJSON(id: String) async throws -> Data {
-        #if canImport(WebKit)
         try await OnDeviceJSRuntime.shared.video(id: id)
-        #else
-        throw APIError.notSupported
-        #endif
     }
 
     /// Calls `YT.<function>` with the given arguments as named JS parameters.
     private func runtime(_ function: String, _ arguments: [String: any Sendable]) async throws -> Data {
-        #if canImport(WebKit)
         try await OnDeviceJSRuntime.shared.invoke(function, arguments)
-        #else
-        throw APIError.notSupported
-        #endif
     }
 }
 
