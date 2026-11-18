@@ -142,13 +142,18 @@ async function video(id) {
   // video falls back to the muxed streams below.
   let pot = null;
   let adaptive = [];
+  // No DOM (tvOS JavaScriptCore) means BotGuard can't run; the VISIONOS client serves adaptive URLs
+  // that need no PO token, so use it there instead of minting.
+  const noDom = typeof document === 'undefined';
   if (ADAPTIVE_STREAMS) {
     try {
       // GenerateIT intermittently refuses a snapshot; one rebuild from a fresh page usually passes.
-      pot = await (await poMinter(yt).catch(() => poMinter(yt))).mintAsWebsafeString(id);
-      // 124-char tokens are the untrusted shape (minted without a valid EVENT_ID); rebuild next time.
-      if (pot.length === 124) { minterState = undefined; throw new Error('untrusted PO token'); }
-      const mweb = await yt.getBasicInfo(id, { client: 'MWEB', po_token: pot });
+      if (!noDom) {
+        pot = await (await poMinter(yt).catch(() => poMinter(yt))).mintAsWebsafeString(id);
+        // 124-char tokens are the untrusted shape (minted without a valid EVENT_ID); rebuild next time.
+        if (pot.length === 124) { minterState = undefined; throw new Error('untrusted PO token'); }
+      }
+      const mweb = await yt.getBasicInfo(id, noDom ? { client: 'VISIONOS' } : { client: 'MWEB', po_token: pot });
       // Some MWEB responses are SABR-only (formats without a URL); decipher throws and we fall back.
       const formats = mweb.streaming_data?.adaptive_formats ?? [];
       const urls = await Promise.all(formats.map((f) => f.decipher(yt.session.player)));
@@ -161,7 +166,7 @@ async function video(id) {
   for (const [f, deciphered] of adaptive) {
     const isAudio = f.mime_type?.startsWith('audio/');
     const url = new URL(deciphered);
-    url.searchParams.set('pot', pot);
+    if (pot) url.searchParams.set('pot', pot);
     streams.push({
       url: url.href,
       kind: isAudio ? 'audio' : 'video',

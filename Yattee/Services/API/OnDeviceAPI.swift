@@ -40,10 +40,6 @@ actor OnDeviceAPI: InstanceAPI {
         }
         for stream in details.streams {
             guard let url = URL(string: stream.url) else { continue }
-            #if os(tvOS)
-            // No BotGuard in JavaScriptCore, so adaptive URLs stop after ~1 min; play the muxed 360p stream.
-            guard stream.kind == "muxed" else { continue }
-            #endif
             let isAudio = stream.kind == "audio"
             let codecs = stream.mimeType?.components(separatedBy: "codecs=\"").last?.dropLast().components(separatedBy: ", ")
             let container = stream.mimeType?.components(separatedBy: ";").first?.components(separatedBy: "/").last ?? "mp4"

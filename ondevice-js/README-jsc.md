@@ -3,8 +3,8 @@
 tvOS has no WKWebView, so `OnDeviceJSCRuntime.swift` runs `ondevice.js` in a plain `JSContext`.
 `jsc-polyfills.js` supplies the Web APIs it needs (URL, fetch, AbortController, structuredClone,
 TextEncoder/Decoder, atob/btoa, crypto, Event/EventTarget, navigator) and a `webkit.messageHandlers.ytFetch`
-shim over the native `__nativeFetch`, so `ondevice.js` runs unmodified. No DOM: BotGuard/HD is not supported,
-tvOS plays muxed 360p only.
+shim over the native `__nativeFetch`, so `ondevice.js` runs unmodified. No DOM: BotGuard is unavailable, so
+tvOS gets HD adaptive URLs from the VISIONOS client (no PO token).
 
 The bundle's dependencies are deliberately not in `package.json`; only the built output is committed.
 To rebuild `Yattee/Resources/ondevice-jsc-polyfills.js`:
