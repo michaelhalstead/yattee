@@ -18,10 +18,6 @@ final class OnDeviceJSRuntime: NSObject {
     private var webViewTask: Task<WKWebView, Error>?
     private var loadContinuation: CheckedContinuation<Void, Error>?
 
-    func search(query: String, page: Int) async throws -> Data {
-        try await call("return await YT.search(query, page)", ["query": query, "page": page])
-    }
-
     func video(id: String) async throws -> Data {
         try await call("return await YT.video(id)", ["id": id])
     }

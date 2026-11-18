@@ -53,10 +53,6 @@ final class OnDeviceJSRuntime {
     private var timers: [Int: Task<Void, Never>] = [:]
     private var nextTimerID = 1
 
-    func search(query: String, page: Int) async throws -> Data {
-        try await call("search", [query, page])
-    }
-
     func video(id: String) async throws -> Data {
         try await call("video", [id])
     }

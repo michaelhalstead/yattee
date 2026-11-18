@@ -3,7 +3,7 @@
 //  Yattee
 //
 //  YouTube backend that runs YouTube.js on the device (see OnDeviceJSRuntime). No server needed.
-//  Search, playback, channels and playlists; everything else throws APIError.notSupported.
+//  Search, playback, channels, playlists and comments; trending throws APIError.notSupported.
 //
 
 import Foundation
@@ -17,13 +17,21 @@ actor OnDeviceAPI: InstanceAPI {
     // MARK: - Supported
 
     func search(query: String, instance: Instance, page: Int, filters: SearchFilters) async throws -> SearchResult {
-        let response = try JSONDecoder().decode(SearchResponse.self, from: try await searchJSON(query: query, page: page))
-        let videos = response.videos.map { $0.toVideo() }
+        let response = try JSONDecoder().decode(
+            SearchResponse.self,
+            from: try await runtime("searchTyped", ["query": query, "page": page, "type": filters.type.rawValue])
+        )
+        let items: [OrderedSearchItem] = response.items.compactMap { item in
+            if let video = item.video { return .video(video.toVideo()) }
+            if let channel = item.channel { return .channel(channel.toChannel()) }
+            if let playlist = item.playlist { return .playlist(playlist.toPlaylist()) }
+            return nil
+        }
         return SearchResult(
-            videos: videos,
-            channels: [],
-            playlists: [],
-            orderedItems: videos.map { .video($0) },
+            videos: items.compactMap { if case .video(let v) = $0 { v } else { nil } },
+            channels: items.compactMap { if case .channel(let c) = $0 { c } else { nil } },
+            playlists: items.compactMap { if case .playlist(let p) = $0 { p } else { nil } },
+            orderedItems: items,
             nextPage: response.hasMore ? page + 1 : nil
         )
     }
@@ -85,9 +93,7 @@ actor OnDeviceAPI: InstanceAPI {
             PlaylistsResponse.self,
             from: try await runtime("channelPlaylists", ["id": id, "token": continuation ?? ""])
         )
-        let playlists = page.playlists.map {
-            Playlist(id: .global($0.id), title: $0.title, videoCount: $0.videoCount, thumbnailURL: $0.thumbnail.flatMap(URL.init(string:)))
-        }
+        let playlists = page.playlists.map { $0.toPlaylist() }
         return ChannelPlaylistsPage(playlists: playlists, continuation: page.continuation)
     }
 
@@ -112,16 +118,20 @@ actor OnDeviceAPI: InstanceAPI {
         return ChannelVideosPage(videos: page.videos.map { $0.toVideo() }, continuation: page.continuation)
     }
 
-    // MARK: - Not supported yet
+    func comments(videoID: String, instance: Instance, continuation: String?) async throws -> CommentsPage {
+        let page = try JSONDecoder().decode(
+            CommentsResponse.self,
+            from: try await runtime("comments", ["id": videoID, "token": continuation ?? ""])
+        )
+        return CommentsPage(comments: page.comments.map { $0.toComment() }, continuation: page.continuation)
+    }
 
+    // MARK: - Not supported
+
+    /// Logged-out YouTube no longer serves trending or a home feed.
     func trending(instance: Instance) async throws -> [Video] { throw APIError.notSupported }
-    func comments(videoID: String, instance: Instance, continuation: String?) async throws -> CommentsPage { throw APIError.notSupported }
 
     // MARK: - Runtime
-
-    private func searchJSON(query: String, page: Int) async throws -> Data {
-        try await OnDeviceJSRuntime.shared.search(query: query, page: page)
-    }
 
     private func videoJSON(id: String) async throws -> Data {
         try await OnDeviceJSRuntime.shared.video(id: id)
@@ -154,8 +164,47 @@ private struct JSThumbnail: Decodable {
 }
 
 private struct SearchResponse: Decodable {
-    let videos: [SearchVideo]
+    struct Item: Decodable {
+        let video: SearchVideo?
+        let channel: ChannelDetails?
+        let playlist: PlaylistsResponse.Item?
+    }
+
+    let items: [Item]
     let hasMore: Bool
+}
+
+private struct CommentsResponse: Decodable {
+    struct Item: Decodable {
+        let id: String
+        let authorId: String
+        let author: String
+        let avatar: String?
+        let content: String
+        let publishedText: String?
+        let likeCount: Int?
+        let isPinned: Bool
+        let isCreator: Bool
+        let hearted: Bool
+        let replyCount: Int
+
+        func toComment() -> Comment {
+            Comment(
+                id: id,
+                author: Author(id: authorId, name: author, thumbnailURL: avatar.flatMap(URL.init(string:))),
+                content: content,
+                publishedText: publishedText,
+                likeCount: likeCount,
+                isPinned: isPinned,
+                isCreatorComment: isCreator,
+                hasCreatorHeart: hearted,
+                replyCount: replyCount
+            )
+        }
+    }
+
+    let comments: [Item]
+    let continuation: String?
 }
 
 private struct VideosPageResponse: Decodable {
@@ -169,6 +218,10 @@ private struct PlaylistsResponse: Decodable {
         let title: String
         let videoCount: Int
         let thumbnail: String?
+
+        func toPlaylist() -> Playlist {
+            Playlist(id: .global(id), title: title, videoCount: videoCount, thumbnailURL: thumbnail.flatMap(URL.init(string:)))
+        }
     }
 
     let playlists: [Item]

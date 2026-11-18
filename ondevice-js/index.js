@@ -97,35 +97,58 @@ const toInt = (text) => { const n = parseInt(String(text ?? '').replace(/[^0-9]/
 // ponytail: one cached search for paging; concurrent searches for different queries restart at page 1.
 let lastSearch;
 
-async function search(query, page = 1, retried = false) {
+const searchVideo = (v) => ({
+  id: v.video_id,
+  title: v.title?.toString() ?? '',
+  authorId: v.author?.id ?? '',
+  author: v.author?.name ?? '',
+  duration: v.duration?.seconds ?? 0,
+  viewCount: toInt(v.view_count?.toString()),
+  publishedText: v.published?.toString() || null,
+  thumbnails: thumbs(v.thumbnails),
+  isLive: Boolean(v.is_live),
+});
+
+const lockupPlaylist = (p) => {
+  const img = p.content_image?.primary_thumbnail ?? p.content_image?.collection_thumbnail_view?.primary_thumbnail;
+  const badge = (img?.overlays ?? []).flatMap((o) => o.badges ?? []).map((b) => b.text ?? '').find((t) => /video/i.test(t));
+  return { id: p.content_id, title: p.metadata?.title?.toString() ?? '', videoCount: toCount(badge) ?? 0, thumbnail: thumbs(img?.image)[0]?.url ?? null };
+};
+
+// Search results in YouTube's order; type is 'video', 'channel', 'playlist' or 'all'.
+function searchItem(r) {
+  if (r.type === 'Video' && r.video_id) return { kind: 'video', video: searchVideo(r) };
+  if (r.type === 'Channel' && r.id) {
+    // YouTube now puts the handle in subscriber_count and the subscriber text in video_count.
+    const texts = [r.subscriber_count, r.video_count].map((t) => t?.toString() ?? '');
+    return { kind: 'channel', channel: {
+      id: r.id, name: r.author?.name ?? '', description: r.description_snippet?.toString() || null,
+      subscriberCount: toCount(texts.find((t) => /subscriber/i.test(t))), videoCount: null,
+      avatar: thumbs(r.author?.thumbnails)[0]?.url ?? null, banner: null,
+    } };
+  }
+  if (r.type === 'LockupView' && r.content_type === 'PLAYLIST' && r.content_id) return { kind: 'playlist', playlist: lockupPlaylist(r) };
+  return null;
+}
+
+async function search(query, page = 1, type = 'video', retried = false) {
   const yt = await client();
   let result;
-  if (page > 1 && lastSearch?.query === query && lastSearch.page === page - 1 && lastSearch.result.has_continuation) {
+  if (page > 1 && lastSearch?.query === query && lastSearch.type === type && lastSearch.page === page - 1 && lastSearch.result.has_continuation) {
     result = await lastSearch.result.getContinuation();
   } else {
-    result = await yt.search(query, { type: 'video' });
+    result = await yt.search(query, type === 'all' ? {} : { type });
     page = 1;
   }
-  lastSearch = { query, page, result };
-  const videos = result.videos
-    .filter((v) => v.type === 'Video' && v.video_id)
-    .map((v) => ({
-      id: v.video_id,
-      title: v.title?.toString() ?? '',
-      authorId: v.author?.id ?? '',
-      author: v.author?.name ?? '',
-      duration: v.duration?.seconds ?? 0,
-      viewCount: toInt(v.view_count?.toString()),
-      publishedText: v.published?.toString() || null,
-      thumbnails: thumbs(v.thumbnails),
-      isLive: Boolean(v.is_live),
-    }));
+  lastSearch = { query, type, page, result };
+  const items = (result.results ?? []).map(searchItem).filter(Boolean);
   // YouTube occasionally returns an empty page to a session; a fresh session usually fixes it.
-  if (!videos.length && page === 1 && !retried) {
+  if (!items.length && page === 1 && !retried) {
     clientPromise = undefined;
-    return search(query, 1, true);
+    return search(query, 1, type, true);
   }
-  return { videos, hasMore: Boolean(result.has_continuation) };
+  const videos = items.filter((i) => i.kind === 'video').map((i) => i.video);
+  return { videos, items, hasMore: Boolean(result.has_continuation) };
 }
 
 async function video(id) {
@@ -308,11 +331,7 @@ async function channelPlaylists(id, token) {
   const feed = await page(id, token, (ch) => ch.getPlaylists());
   const playlists = (feed.playlists ?? [])
     .filter((p) => p.type === 'LockupView' && p.content_id)
-    .map((p) => {
-      const img = p.content_image?.primary_thumbnail;
-      const badge = (img?.overlays ?? []).flatMap((o) => o.badges ?? []).map((b) => b.text ?? '').find((t) => /video/i.test(t));
-      return { id: p.content_id, title: p.metadata?.title?.toString() ?? '', videoCount: toCount(badge) ?? 0, thumbnail: thumbs(img?.image)[0]?.url ?? null };
-    });
+    .map(lockupPlaylist);
   return { playlists, continuation: storeContinuation(feed) };
 }
 
@@ -346,9 +365,40 @@ async function playlist(id) {
   };
 }
 
+// ponytail: one comment thread per video cached for paging, like search.
+let lastComments;
+async function comments(id, token) {
+  const yt = await client();
+  let thread;
+  if (token && lastComments?.id === id && lastComments.token === token) {
+    thread = await lastComments.thread.getContinuation();
+  } else {
+    thread = await yt.getComments(id);
+  }
+  const next = thread.has_continuation ? `${id}:${nextToken++}` : null;
+  lastComments = { id, token: next, thread };
+  const list = (thread.contents ?? []).map((t) => t.comment).filter(Boolean).map((c) => ({
+    id: c.comment_id,
+    authorId: c.author?.id ?? '',
+    author: c.author?.name ?? '',
+    avatar: c.author?.best_thumbnail?.url ?? thumbs(c.author?.thumbnails)[0]?.url ?? null,
+    content: c.content?.toString() ?? '',
+    publishedText: c.published_time || null,
+    likeCount: toCount(c.like_count),
+    isPinned: Boolean(c.is_pinned),
+    isCreator: Boolean(c.author_is_channel_owner),
+    hearted: Boolean(c.is_hearted),
+    replyCount: toCount(c.reply_count) ?? 0,
+  }));
+  return { comments: list, continuation: next };
+}
+
 const json = (fn) => async (...args) => JSON.stringify(await fn(...args));
 globalThis.YT = {
-  search: json(search),
+  search: json((query, page) => search(query, page)),
+  // Named-argument entry (Swift passes values in sorted key order).
+  searchTyped: json((page, query, type) => search(query, page, type)),
+  comments: json((id, token) => comments(id, token || null)),
   video: json(video),
   channel: json(channel),
   channelVideos: json((id, token) => channelVideos(id, token, (ch) => ch.getVideos())),

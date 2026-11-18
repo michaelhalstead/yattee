@@ -800,6 +800,9 @@ struct InstanceBrowseView: View {
     }
 
     private var availableTabs: [BrowseTab] {
+        // Logged-out YouTube has no trending or home feed any more, so the
+        // on-device source offers search only.
+        if instance.type == .onDevice { return [] }
         if instance.supportsFeed && isLoggedIn {
             // Capabilities decide, never the instance type: a Piped account
             // reads its playlists through exactly the same service, so the tab
@@ -845,7 +848,7 @@ struct InstanceBrowseView: View {
     }
 
     private var isInSearchMode: Bool {
-        !searchText.trimmingCharacters(in: .whitespaces).isEmpty
+        availableTabs.isEmpty || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
     
     // Grid layout configuration
@@ -1535,6 +1538,7 @@ struct InstanceBrowseView: View {
     }
 
     private func performLoadContent(forceRefresh: Bool = false) async {
+        guard !availableTabs.isEmpty else { isLoading = false; return }
         guard let appEnvironment else {
             errorMessage = "App not initialized"
             isLoading = false
