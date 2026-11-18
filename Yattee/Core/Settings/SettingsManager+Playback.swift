@@ -62,7 +62,7 @@ extension SettingsManager {
     var tvOSMenuButtonClosesVideo: Bool {
         get {
             if let cached = _tvOSMenuButtonClosesVideo { return cached }
-            return bool(for: .tvOSMenuButtonClosesVideo, default: false)
+            return bool(for: .tvOSMenuButtonClosesVideo, default: true)
         }
         set {
             _tvOSMenuButtonClosesVideo = newValue
