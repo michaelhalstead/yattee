@@ -393,6 +393,9 @@ struct HomeView: View {
                     Text(String(localized: "common.noContent"))
                         .font(.title2)
                         .fontWeight(.semibold)
+                    Text(String(localized: "home.tvos.empty.subscribeHint"))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 } else {
                     Text(String(localized: "home.tvos.empty.title"))
                         .font(.title2)
@@ -402,12 +405,22 @@ struct HomeView: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            Button {
-                appEnvironment?.navigationCoordinator.router.select(.sources)
-            } label: {
-                Label(String(localized: "home.tvos.empty.openSources"), systemImage: "externaldrive.connected.to.line.below")
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+            if hasConfiguredSources {
+                Button {
+                    appEnvironment?.navigationCoordinator.router.select(.search)
+                } label: {
+                    Label(String(localized: "tabs.search"), systemImage: "magnifyingglass")
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+            } else {
+                Button {
+                    appEnvironment?.navigationCoordinator.router.select(.sources)
+                } label: {
+                    Label(String(localized: "home.tvos.empty.openSources"), systemImage: "externaldrive.connected.to.line.below")
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
             }
         }
         .padding(60)

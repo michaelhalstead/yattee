@@ -5472,6 +5472,17 @@
         }
       }
     },
+    "home.tvos.empty.subscribeHint" : {
+      "comment" : "tvOS Home empty-state hint when sources exist but there is nothing to show",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for channels and subscribe to see their latest videos here."
+          }
+        }
+      }
+    },
     "home.tvos.empty.title" : {
       "comment" : "tvOS Home empty-state title shown on fresh install",
       "localizations" : {

@@ -476,7 +476,7 @@ enum HomeSectionItem: Codable, Hashable, Identifiable, Sendable {
     /// Default visibility for sections (only continue watching on by default).
     static var defaultVisibility: [HomeSectionItem: Bool] {
         #if os(tvOS)
-        [.continueWatching: true, .feed: false, .bookmarks: false, .history: false, .remoteServers: false, .fileSources: false]
+        [.continueWatching: true, .feed: true, .bookmarks: false, .history: false, .remoteServers: false, .fileSources: false]
         #else
         [.continueWatching: true, .feed: false, .bookmarks: false, .history: false, .downloads: false, .remoteServers: false, .fileSources: false]
         #endif
