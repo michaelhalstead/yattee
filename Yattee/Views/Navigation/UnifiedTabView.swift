@@ -301,7 +301,7 @@ struct UnifiedTabView: View {
             playlistContent(for: selection)
         case .mediaSource, .instance:
             sourceContent(for: selection)
-        case .nowPlaying:
+        case .nowPlaying, .shorts:
             EmptyView()
         }
     }

@@ -195,6 +195,7 @@ enum SidebarMainItem: String, CaseIterable, Codable, Identifiable, Sendable {
         case .sources: self = .sources
         case .settings: self = .settings
         case .continueWatching: self = .continueWatching
+        case .shorts: return nil  // compact tab bar only
         }
     }
 }

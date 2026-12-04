@@ -23,7 +23,8 @@ struct CompactTabView: View {
 
     /// Returns the visible custom tabs from settings
     private var visibleTabItems: [TabBarItem] {
-        settingsManager?.visibleTabBarItems() ?? []
+        let hasOnDevice = appEnvironment?.instancesManager.enabledInstances.contains { $0.type == .onDevice } ?? false
+        return (settingsManager?.visibleTabBarItems() ?? []).filter { $0 != .shorts || hasOnDevice }
     }
 
     /// Whether to show the mini player accessory (iOS 26.1+)
@@ -124,6 +125,8 @@ struct CompactTabView: View {
             DownloadsView()
         case .sources:
             MediaSourcesView()
+        case .shorts:
+            ShortsFeedView()
         case .settings:
             SettingsView(showCloseButton: false)
         case .continueWatching:

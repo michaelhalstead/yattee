@@ -54,5 +54,8 @@ const streams = JSON.parse(await globalThis.YT.channelStreams('UCuAXFkgsw1L7xaCf
 const pls = JSON.parse(await globalThis.YT.channelPlaylists('UCuAXFkgsw1L7xaCfnd5JJOw', ''));
 const pl = pls.playlists[0] && JSON.parse(await globalThis.YT.playlist(pls.playlists[0].id));
 console.log(`shorts: ${shorts.videos.length} ("${shorts.videos[0]?.title}"), streams: ${streams.videos.length}, playlists: ${pls.playlists.length} (${pls.playlists[0]?.videoCount} videos), first playlist "${pl?.title}" ${pl?.videos.length} videos`);
+const ps = JSON.parse(await globalThis.YT.popularShorts('funny', ''));
+if (ps.videos.length < 10) throw new Error(`popularShorts: ${ps.videos.length}`);
+console.log(`popularShorts: ${ps.videos.length}`);
 console.log('smoke OK');
 process.exit(0);

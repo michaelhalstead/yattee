@@ -62,11 +62,11 @@ final class AirPlayBackend: PlayerBackend {
 
     /// Builds the AirPlay presentation for an on-device video: HLS from the sidx of the best avc1 + mp4a
     /// streams, else a proxied progressive mp4, else YouTube's own HLS URL.
-    static func make(streams: [Stream], preferredAudio: Stream?) async throws -> AirPlayBackend {
+    static func make(streams: [Stream], preferredAudio: Stream?, loopback: Bool = false) async throws -> AirPlayBackend {
         if let pair = pickStreams(from: streams, preferredAudio: preferredAudio) {
             do {
                 let resources = try await hlsResources(video: pair.video, audio: pair.audio)
-                let server = try await LocalHLSServer.start(resources: resources)
+                let server = try await LocalHLSServer.start(resources: resources, loopback: loopback)
                 return AirPlayBackend(
                     url: server.url(for: "master.m3u8"),
                     server: server,
@@ -81,7 +81,7 @@ final class AirPlayBackend: PlayerBackend {
 
         if let muxed = streams.filter({ $0.isMuxed && $0.format.lowercased() == "mp4" })
             .max(by: { ($0.resolution?.height ?? 0) < ($1.resolution?.height ?? 0) }) {
-            let server = try await LocalHLSServer.start(resources: ["video.mp4": .proxy(muxed.url, headers: muxed.httpHeaders ?? [:])])
+            let server = try await LocalHLSServer.start(resources: ["video.mp4": .proxy(muxed.url, headers: muxed.httpHeaders ?? [:])], loopback: loopback)
             return AirPlayBackend(url: server.url(for: "video.mp4"), server: server, summary: "progressive \(muxed.qualityLabel)")
         }
         if let hls = streams.first(where: { $0.format == "hls" }) {

@@ -43,6 +43,7 @@ enum SidebarItem: Hashable, Identifiable {
     case manageChannels
     case playlistsList
     case continueWatching
+    case shorts
 
     // MARK: - Identifiable
 
@@ -86,6 +87,8 @@ enum SidebarItem: Hashable, Identifiable {
             return "playlists-list"
         case .continueWatching:
             return "continue-watching"
+        case .shorts:
+            return "shorts"
         }
     }
 
@@ -131,6 +134,8 @@ enum SidebarItem: Hashable, Identifiable {
             return String(localized: "home.playlists.title")
         case .continueWatching:
             return String(localized: "home.continueWatching.title")
+        case .shorts:
+            return String(localized: "shorts.title")
         }
     }
 
@@ -172,6 +177,8 @@ enum SidebarItem: Hashable, Identifiable {
             return "list.bullet.rectangle"
         case .continueWatching:
             return "play.circle"
+        case .shorts:
+            return "play.rectangle.on.rectangle"
         }
     }
 
@@ -181,7 +188,7 @@ enum SidebarItem: Hashable, Identifiable {
     /// Returns nil for items that are root views (home, search) which don't push.
     func navigationDestination() -> NavigationDestination? {
         switch self {
-        case .home, .search, .sources, .settings, .nowPlaying, .openURL, .remoteControl:
+        case .home, .search, .sources, .settings, .nowPlaying, .openURL, .remoteControl, .shorts:
             // These are root tabs, not push destinations
             return nil
         case .channel(let channelID, _, let source):

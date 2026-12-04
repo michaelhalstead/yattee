@@ -16,6 +16,7 @@ enum TabBarItem: String, CaseIterable, Codable, Identifiable, Sendable {
     case history
     case downloads
     case sources
+    case shorts
     case settings
     case continueWatching
 
@@ -23,12 +24,12 @@ enum TabBarItem: String, CaseIterable, Codable, Identifiable, Sendable {
 
     /// Default order for tab bar items.
     static var defaultOrder: [TabBarItem] {
-        [.subscriptions, .channels, .bookmarks, .playlists, .history, .continueWatching, .sources, .downloads, .settings]
+        [.subscriptions, .channels, .bookmarks, .playlists, .history, .continueWatching, .sources, .shorts, .downloads, .settings]
     }
 
     /// Default visibility (only subscriptions visible by default).
     static var defaultVisibility: [TabBarItem: Bool] {
-        [.subscriptions: false, .channels: false, .bookmarks: false, .playlists: false, .history: false, .downloads: true, .sources: true, .settings: false, .continueWatching: false]
+        [.subscriptions: false, .channels: false, .bookmarks: false, .playlists: false, .history: false, .downloads: true, .sources: true, .shorts: true, .settings: false, .continueWatching: false]
     }
 
     /// SF Symbol icon name.
@@ -41,6 +42,7 @@ enum TabBarItem: String, CaseIterable, Codable, Identifiable, Sendable {
         case .history: "clock"
         case .downloads: "arrow.down.circle"
         case .sources: "server.rack"
+        case .shorts: "play.rectangle.on.rectangle"
         case .settings: "gear"
         case .continueWatching: "play.circle"
         }
@@ -56,6 +58,7 @@ enum TabBarItem: String, CaseIterable, Codable, Identifiable, Sendable {
         case .history: String(localized: "tabBar.item.history")
         case .downloads: String(localized: "tabBar.item.downloads")
         case .sources: String(localized: "tabBar.item.sources")
+        case .shorts: String(localized: "shorts.title")
         case .settings: String(localized: "tabBar.item.settings")
         case .continueWatching: String(localized: "tabBar.item.continueWatching")
         }

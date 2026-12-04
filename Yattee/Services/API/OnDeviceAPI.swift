@@ -84,6 +84,10 @@ actor OnDeviceAPI: InstanceAPI {
         try await videosPage("channelShorts", id: id, continuation: continuation)
     }
 
+    func popularShorts(query: String, continuation: String?) async throws -> ChannelVideosPage {
+        try await videosPage("popularShorts", query: query, continuation: continuation)
+    }
+
     func channelStreams(id: String, instance: Instance, continuation: String?) async throws -> ChannelVideosPage {
         try await videosPage("channelStreams", id: id, continuation: continuation)
     }
@@ -114,6 +118,14 @@ actor OnDeviceAPI: InstanceAPI {
         let page = try JSONDecoder().decode(
             VideosPageResponse.self,
             from: try await runtime(function, ["id": id, "token": continuation ?? ""])
+        )
+        return ChannelVideosPage(videos: page.videos.map { $0.toVideo() }, continuation: page.continuation)
+    }
+
+    private func videosPage(_ function: String, query: String, continuation: String?) async throws -> ChannelVideosPage {
+        let page = try JSONDecoder().decode(
+            VideosPageResponse.self,
+            from: try await runtime(function, ["query": query, "token": continuation ?? ""])
         )
         return ChannelVideosPage(videos: page.videos.map { $0.toVideo() }, continuation: page.continuation)
     }

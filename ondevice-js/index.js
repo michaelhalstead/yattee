@@ -165,25 +165,35 @@ async function video(id) {
   // video falls back to the muxed streams below.
   let pot = null;
   let adaptive = [];
-  // No DOM (tvOS JavaScriptCore) means BotGuard can't run; the VISIONOS client serves adaptive URLs
-  // that need no PO token, so use it there instead of minting.
+  // VISIONOS serves adaptive URLs that need no PO token. MWEB + a BotGuard token is the backup
+  // (only where a DOM exists; tvOS JavaScriptCore can't run BotGuard). Some responses are
+  // SABR-only (formats without a URL), so decipher throws and the next option is tried.
   const noDom = typeof document === 'undefined';
+  const adaptiveFrom = async (opts) => {
+    const res = await yt.getBasicInfo(id, opts);
+    const formats = res.streaming_data?.adaptive_formats ?? [];
+    if (!formats.length) throw new Error('no adaptive formats');
+    const urls = await Promise.all(formats.map((f) => f.decipher(yt.session.player)));
+    return formats.map((f, i) => [f, urls[i]]);
+  };
   if (ADAPTIVE_STREAMS) {
     try {
-      // GenerateIT intermittently refuses a snapshot; one rebuild from a fresh page usually passes.
-      if (!noDom) {
-        pot = await (await poMinter(yt).catch(() => poMinter(yt))).mintAsWebsafeString(id);
-        // 124-char tokens are the untrusted shape (minted without a valid EVENT_ID); rebuild next time.
-        if (pot.length === 124) { minterState = undefined; throw new Error('untrusted PO token'); }
-      }
-      const mweb = await yt.getBasicInfo(id, noDom ? { client: 'VISIONOS' } : { client: 'MWEB', po_token: pot });
-      // Some MWEB responses are SABR-only (formats without a URL); decipher throws and we fall back.
-      const formats = mweb.streaming_data?.adaptive_formats ?? [];
-      const urls = await Promise.all(formats.map((f) => f.decipher(yt.session.player)));
-      adaptive = formats.map((f, i) => [f, urls[i]]);
+      adaptive = await adaptiveFrom({ client: 'VISIONOS' });
     } catch (e) {
-      console.log(`adaptive streams unavailable for ${id}: ${e?.message ?? e}`);
-      adaptive = [];
+      console.log(`VISIONOS adaptive unavailable for ${id}: ${e?.message ?? e}`);
+      if (!noDom) {
+        try {
+          // GenerateIT intermittently refuses a snapshot; one rebuild from a fresh page usually passes.
+          pot = await (await poMinter(yt).catch(() => poMinter(yt))).mintAsWebsafeString(id);
+          // 124-char tokens are the untrusted shape (minted without a valid EVENT_ID); rebuild next time.
+          if (pot.length === 124) { minterState = undefined; throw new Error('untrusted PO token'); }
+          adaptive = await adaptiveFrom({ client: 'MWEB', po_token: pot });
+        } catch (e2) {
+          console.log(`adaptive streams unavailable for ${id}: ${e2?.message ?? e2}`);
+          pot = null;
+          adaptive = [];
+        }
+      }
     }
   }
   for (const [f, deciphered] of adaptive) {
@@ -327,6 +337,19 @@ async function channelVideos(id, token, load) {
   return { videos, continuation: storeContinuation(feed) };
 }
 
+async function popularShorts(query, token) {
+  let r;
+  if (token) {
+    r = continuations.get(token);
+    if (!r) throw new Error('This page expired; reload');
+    r = await r.getContinuation();
+  } else {
+    r = await (await client()).search(query, { type: 'shorts', sort_by: 'view_count' });
+  }
+  const videos = r.results.flatMap((g) => g.contents ?? [g]).map((i) => lockupVideo(i, { id: '', name: '' })).filter(Boolean);
+  return { videos, continuation: storeContinuation(r) };
+}
+
 async function channelPlaylists(id, token) {
   const feed = await page(id, token, (ch) => ch.getPlaylists());
   const playlists = (feed.playlists ?? [])
@@ -405,5 +428,6 @@ globalThis.YT = {
   channelShorts: json((id, token) => channelVideos(id, token, (ch) => ch.getShorts())),
   channelStreams: json((id, token) => channelVideos(id, token, (ch) => ch.getLiveStreams())),
   channelPlaylists: json(channelPlaylists),
+  popularShorts: json((query, token) => popularShorts(query, token || '')),
   playlist: json(playlist),
 };
