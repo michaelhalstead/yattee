@@ -88,6 +88,14 @@ actor OnDeviceAPI: InstanceAPI {
         try await videosPage("popularShorts", query: query, continuation: continuation)
     }
 
+    func shortsFeed(continuation: String?) async throws -> ChannelVideosPage {
+        let page = try JSONDecoder().decode(
+            VideosPageResponse.self,
+            from: try await runtime("shortsFeed", ["token": continuation ?? ""])
+        )
+        return ChannelVideosPage(videos: page.videos.map { $0.toVideo() }, continuation: page.continuation)
+    }
+
     func channelStreams(id: String, instance: Instance, continuation: String?) async throws -> ChannelVideosPage {
         try await videosPage("channelStreams", id: id, continuation: continuation)
     }

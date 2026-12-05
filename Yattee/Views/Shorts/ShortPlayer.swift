@@ -24,6 +24,7 @@ final class ShortPlayer {
     private(set) var isPortrait = true
     private(set) var failed = false
     private(set) var userPaused = false
+    private(set) var details: Video?
 
     private var path: Path?
     private var wantsPlay = false
@@ -41,7 +42,9 @@ final class ShortPlayer {
         guard setup == nil else { return }
         setup = Task {
             do {
-                streams = try await OnDeviceAPI.shared.videoWithStreams(id: video.id.videoID).streams
+                let result = try await OnDeviceAPI.shared.videoWithStreams(id: video.id.videoID)
+                details = result.video
+                streams = result.streams
                 await begin(.hls, at: 0)
             } catch {
                 failed = true
@@ -164,7 +167,8 @@ final class ShortPlayer {
     private func itemEnded() {
         let time = player.currentTime().seconds
         // googlevideo cuts unauthenticated streams short, so ending well before the duration is a failure.
-        if video.duration > time + 3 { return fallback(at: time) }
+        let duration = video.duration == 0 ? (details?.duration ?? 0) : video.duration
+        if duration > time + 3 { return fallback(at: time) }
         player.seek(to: .zero)
         applyPlay()
     }

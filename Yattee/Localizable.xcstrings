@@ -9917,6 +9917,16 @@
         }
       }
     },
+    "shorts.category.trending" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trending"
+          }
+        }
+      }
+    },
     "shorts.category.funny" : {
       "localizations" : {
         "en" : {

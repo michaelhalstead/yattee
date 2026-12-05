@@ -274,8 +274,8 @@ function getChannel(id) {
 // Continuation feeds live here; Swift only sees the opaque token.
 const continuations = new Map();
 let nextToken = 0;
-function storeContinuation(feed) {
-  if (!feed.has_continuation) return null;
+function storeContinuation(feed, has = feed.has_continuation) {
+  if (!has) return null;
   const token = `c${nextToken++}`;
   continuations.set(token, feed);
   if (continuations.size > 50) continuations.delete(continuations.keys().next().value);
@@ -344,10 +344,42 @@ async function popularShorts(query, token) {
     if (!r) throw new Error('This page expired; reload');
     r = await r.getContinuation();
   } else {
-    r = await (await client()).search(query, { type: 'shorts', sort_by: 'view_count' });
+    r = await (await client()).search(query, { type: 'shorts', sort_by: 'relevance', upload_date: 'month' });
   }
   const videos = r.results.flatMap((g) => g.contents ?? [g]).map((i) => lockupVideo(i, { id: '', name: '' })).filter(Boolean);
   return { videos, continuation: storeContinuation(r) };
+}
+
+async function shortsFeed(token) {
+  const yt = await client();
+  let info;
+  const out = [];
+  const shortVideo = (id, d, thumbnails) => ({
+    id, title: d?.title ?? '', authorId: d?.channelId ?? '', author: d?.author ?? '',
+    duration: toInt(d?.lengthSeconds) ?? 0, viewCount: toInt(d?.viewCount),
+    publishedText: null, thumbnails: thumbs(thumbnails), isLive: false,
+  });
+  if (token) {
+    info = continuations.get(token);
+    if (!info) throw new Error('This page expired; reload');
+    info = await info.getWatchNextContinuation();
+  } else {
+    const ids = async (filters) => (await yt.search('trending', { type: 'shorts', ...filters })).results
+      .flatMap((g) => g.contents ?? [g]).map((i) => lockupVideo(i, { id: '', name: '' })?.id).filter(Boolean);
+    const seed = (await ids({ upload_date: 'today' }))[0] ?? (await ids({}))[0];
+    if (!seed) throw new Error('No Shorts found');
+    info = await yt.getShortsVideoInfo(seed);
+    const b = info.basic_info ?? {};
+    out.push(shortVideo(seed, { title: b.title, author: b.author, channelId: b.channel_id, lengthSeconds: b.duration, viewCount: b.view_count }, b.thumbnail));
+  }
+  for (const e of info.watch_next_feed ?? []) {
+    const id = e.payload?.videoId;
+    if (!id) continue;
+    out.push(shortVideo(id, e.payload?.unserializedPrefetchData?.playerResponse?.videoDetails, e.payload?.thumbnail?.thumbnails));
+  }
+  const seen = new Set();
+  const videos = out.filter((v) => !seen.has(v.id) && seen.add(v.id));
+  return { videos, continuation: storeContinuation(info, info.wn_has_continuation) };
 }
 
 async function channelPlaylists(id, token) {
@@ -429,5 +461,6 @@ globalThis.YT = {
   channelStreams: json((id, token) => channelVideos(id, token, (ch) => ch.getLiveStreams())),
   channelPlaylists: json(channelPlaylists),
   popularShorts: json((query, token) => popularShorts(query, token || '')),
+  shortsFeed: json((token) => shortsFeed(token || '')),
   playlist: json(playlist),
 };

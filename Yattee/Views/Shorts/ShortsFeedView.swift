@@ -19,13 +19,14 @@ import SwiftUI
 private final class ShortsFeedModel {
     struct Category: Identifiable, Hashable {
         let key: String
-        let query: String
+        let query: String?
         var id: String { key }
         var title: String { NSLocalizedString("shorts.category.\(key)", comment: "") }
     }
 
     // Queries must stay topical; bare "shorts" returns poor results.
     static let categories = [
+        Category(key: "trending", query: nil),
         Category(key: "funny", query: "funny"),
         Category(key: "music", query: "music"),
         Category(key: "dance", query: "dance"),
@@ -56,7 +57,7 @@ private final class ShortsFeedModel {
         continuation = nil
         let category = category
         do {
-            let page = try await OnDeviceAPI.shared.popularShorts(query: category.query, continuation: nil)
+            let page = try await fetch(category, continuation: nil)
             guard !Task.isCancelled, category == self.category else { return }
             videos = page.videos
             continuation = page.continuation
@@ -68,12 +69,17 @@ private final class ShortsFeedModel {
         isLoading = false
     }
 
+    private func fetch(_ category: Category, continuation: String?) async throws -> ChannelVideosPage {
+        guard let query = category.query else { return try await OnDeviceAPI.shared.shortsFeed(continuation: continuation) }
+        return try await OnDeviceAPI.shared.popularShorts(query: query, continuation: continuation)
+    }
+
     private func loadMore() async {
         guard let token = continuation, !isLoadingMore else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
         let category = category
-        guard let page = try? await OnDeviceAPI.shared.popularShorts(query: category.query, continuation: token),
+        guard let page = try? await fetch(category, continuation: token),
               category == self.category else { return }
         let seen = Set(videos.map(\.id.videoID))
         videos += page.videos.filter { !seen.contains($0.id.videoID) }
@@ -237,7 +243,8 @@ private struct ShortPage: View {
     }
 
     private var caption: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let video = video.title.isEmpty ? (player?.details ?? video) : video
+        return VStack(alignment: .leading, spacing: 4) {
             Text(video.title).font(.headline).lineLimit(2)
             if !video.author.name.isEmpty { Text(video.author.name).font(.subheadline) }
             if let views = video.formattedViewCount { Text(views).font(.caption).opacity(0.8) }

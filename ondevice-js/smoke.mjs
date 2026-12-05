@@ -57,5 +57,11 @@ console.log(`shorts: ${shorts.videos.length} ("${shorts.videos[0]?.title}"), str
 const ps = JSON.parse(await globalThis.YT.popularShorts('funny', ''));
 if (ps.videos.length < 10) throw new Error(`popularShorts: ${ps.videos.length}`);
 console.log(`popularShorts: ${ps.videos.length}`);
+const sf = JSON.parse(await globalThis.YT.shortsFeed(''));
+assert.ok(sf.videos.length >= 5, `shortsFeed: ${sf.videos.length}`);
+assert.ok(sf.continuation, 'shortsFeed has no continuation');
+const sf2 = JSON.parse(await globalThis.YT.shortsFeed(sf.continuation));
+assert.ok(sf2.videos.length >= 1, 'shortsFeed page 2 is empty');
+console.log(`shortsFeed: ${sf.videos.length}, page 2: ${sf2.videos.length}`);
 console.log('smoke OK');
 process.exit(0);
